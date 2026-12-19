@@ -1,14 +1,26 @@
 package com.oneui9.launcher.ui.screens
 
+import android.bluetooth.BluetoothAdapter
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.database.ContentObserver
 import android.hardware.camera2.CameraManager
+import android.location.LocationManager
 import android.media.AudioManager
+import android.net.Uri
+import android.net.wifi.WifiManager
+import android.nfc.NfcAdapter
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,7 +40,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.oneui9.launcher.data.SystemQuickState
+import com.oneui9.launcher.data.SystemStateHelper
 import com.oneui9.launcher.service.OneUiNotificationListener
+import kotlinx.coroutines.delay
 
 @Composable
 fun QuickPanelOverlay(
@@ -38,16 +57,116 @@ fun QuickPanelOverlay(
     onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val primary = MaterialTheme.colorScheme.primary
     val notifications by OneUiNotificationListener.notifications.collectAsState()
+
+    var sysState by remember { mutableStateOf(SystemStateHelper.readSystemState(context)) }
     var torchOn by remember { mutableStateOf(false) }
-    var brightness by remember { mutableFloatStateOf(0.82f) }
-    var volume by remember { mutableFloatStateOf(0.65f) }
+
+    fun refreshState() {
+        sysState = SystemStateHelper.readSystemState(context)
+    }
+
+    // Periodic lightweight sync while panel is open (catches HiOS vendor toggles like mobile_data)
+    LaunchedEffect(Unit) {
+        while (true) {
+            refreshState()
+            delay(1500L)
+        }
+    }
+
+    // Refresh immediately when returning from Android Settings / Panels
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshState()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            SystemStateHelper.resetWindowBrightnessOverride(context)
+        }
+    }
+
+    // Real-time system broadcasts + TorchCallback + Brightness ContentObserver
+    DisposableEffect(context) {
+        val filter = IntentFilter().apply {
+            addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+            @Suppress("DEPRECATION")
+            addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION)
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
+            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            addAction(LocationManager.MODE_CHANGED_ACTION)
+            addAction(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED)
+            addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+            addAction("android.media.VOLUME_CHANGED_ACTION")
+        }
+
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                refreshState()
+            }
+        }
+        runCatching {
+            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+        }
+
+        val handler = Handler(Looper.getMainLooper())
+        val brightnessObserver = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) {
+                refreshState()
+            }
+        }
+        runCatching {
+            context.contentResolver.registerContentObserver(
+                Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS),
+                false,
+                brightnessObserver
+            )
+        }
+
+        val camManager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+        val torchCallback = object : CameraManager.TorchCallback() {
+            override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+                torchOn = enabled
+            }
+        }
+        runCatching {
+            camManager?.registerTorchCallback(torchCallback, handler)
+        }
+
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+            runCatching { context.contentResolver.unregisterContentObserver(brightnessObserver) }
+            runCatching { camManager?.unregisterTorchCallback(torchCallback) }
+        }
+    }
+
+    val ringerLabel = when (sysState.ringerMode) {
+        AudioManager.RINGER_MODE_VIBRATE -> "Вибро"
+        AudioManager.RINGER_MODE_SILENT -> "Без звука"
+        else -> "Звук"
+    }
+    val ringerIcon = when (sysState.ringerMode) {
+        AudioManager.RINGER_MODE_VIBRATE -> Icons.Rounded.Vibration
+        AudioManager.RINGER_MODE_SILENT -> Icons.Rounded.VolumeOff
+        else -> Icons.Rounded.VolumeUp
+    }
+    val ringerActive = sysState.ringerMode != AudioManager.RINGER_MODE_SILENT
+
+    val wifiSubtitle = when {
+        sysState.wifiConnected -> "Подключено"
+        sysState.wifiEnabled -> "Вкл."
+        else -> "Выкл."
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xE60B0F19))
+            .background(Color(0xF5080C15))
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(18.dp)
@@ -60,7 +179,7 @@ fun QuickPanelOverlay(
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
-                        color = if (!showQuickPanel) primary else Color.White.copy(alpha = 0.1f),
+                        color = if (!showQuickPanel) primary else Color.White.copy(alpha = 0.12f),
                         shape = RoundedCornerShape(50),
                         modifier = Modifier.clickable { onSwitchTab(false) }
                     ) {
@@ -73,7 +192,7 @@ fun QuickPanelOverlay(
                         )
                     }
                     Surface(
-                        color = if (showQuickPanel) primary else Color.White.copy(alpha = 0.1f),
+                        color = if (showQuickPanel) primary else Color.White.copy(alpha = 0.12f),
                         shape = RoundedCornerShape(50),
                         modifier = Modifier.clickable { onSwitchTab(true) }
                     ) {
@@ -99,33 +218,35 @@ fun QuickPanelOverlay(
             Spacer(modifier = Modifier.height(16.dp))
 
             if (showQuickPanel) {
-                // 2x1 Connectivity Pills
+                // 2x1 Connectivity Pills (Live Synced)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     QuickPillButton(
                         title = "Wi-Fi",
-                        subtitle = "Подключено",
+                        subtitle = wifiSubtitle,
                         icon = Icons.Rounded.Wifi,
-                        active = true,
+                        active = sysState.wifiEnabled,
                         accent = primary,
                         modifier = Modifier.weight(1f)
                     ) {
-                        context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        SystemStateHelper.openConnectivityPanel(context, Settings.ACTION_WIFI_SETTINGS)
                     }
                     QuickPillButton(
                         title = "Bluetooth",
-                        subtitle = "Устройства",
+                        subtitle = if (sysState.bluetoothEnabled) "Вкл." else "Выкл.",
                         icon = Icons.Rounded.Bluetooth,
-                        active = true,
+                        active = sysState.bluetoothEnabled,
                         accent = primary,
                         modifier = Modifier.weight(1f)
                     ) {
-                        context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // 4x2 Quick Toggles Grid
+                // 4x2 Quick Toggles Grid (100% Real System States)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -137,44 +258,60 @@ fun QuickPanelOverlay(
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         QuickCircleToggle("Фонарь", Icons.Rounded.FlashlightOn, torchOn, primary) {
-                            try {
+                            runCatching {
                                 val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
                                 val id = cm.cameraIdList.firstOrNull()
                                 if (id != null) {
-                                    torchOn = !torchOn
-                                    cm.setTorchMode(id, torchOn)
+                                    val next = !torchOn
+                                    cm.setTorchMode(id, next)
+                                    torchOn = next
                                 }
-                            } catch (_: Exception) {}
+                            }
                         }
-                        QuickCircleToggle("Звук", Icons.Rounded.VolumeUp, true, primary) {
-                            context.startActivity(Intent(Settings.ACTION_SOUND_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        QuickCircleToggle(ringerLabel, ringerIcon, ringerActive, primary) {
+                            val next = SystemStateHelper.toggleRingerMode(context)
+                            sysState = sysState.copy(ringerMode = next)
                         }
-                        QuickCircleToggle("Интернет", Icons.Rounded.SwapVert, true, primary) {
-                            context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        QuickCircleToggle("Интернет", Icons.Rounded.SwapVert, sysState.mobileDataEnabled, primary) {
+                            SystemStateHelper.openConnectivityPanel(context, Settings.ACTION_DATA_ROAMING_SETTINGS)
                         }
-                        QuickCircleToggle("Авиа", Icons.Rounded.AirplanemodeActive, false, primary) {
-                            context.startActivity(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        QuickCircleToggle("Авиа", Icons.Rounded.AirplanemodeActive, sysState.airplaneModeOn, primary) {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
                         }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        QuickCircleToggle("Экономия", Icons.Rounded.BatteryChargingFull, false, primary) {
-                            context.startActivity(Intent(Intent.ACTION_POWER_USAGE_SUMMARY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        QuickCircleToggle("Экономия", Icons.Rounded.BatteryChargingFull, sysState.batterySaverOn, primary) {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }.onFailure {
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_POWER_USAGE_SUMMARY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                }
+                            }
                         }
-                        QuickCircleToggle("Тёмная", Icons.Rounded.DarkMode, true, primary) {
-                            context.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        QuickCircleToggle("Тёмная", Icons.Rounded.DarkMode, sysState.darkModeOn, primary) {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
                         }
-                        QuickCircleToggle("Геолокация", Icons.Rounded.LocationOn, true, primary) {
-                            context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        QuickCircleToggle("Геолокация", Icons.Rounded.LocationOn, sysState.locationEnabled, primary) {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
                         }
-                        QuickCircleToggle("NFC", Icons.Rounded.Nfc, false, primary) {
-                            context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        QuickCircleToggle("NFC", Icons.Rounded.Nfc, sysState.nfcEnabled, primary) {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
                         }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // One UI 8.5 Thick Capsule Sliders
+                // One UI 8.5 Thick Capsule Sliders (Real Brightness + Real Volume)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -184,37 +321,86 @@ fun QuickPanelOverlay(
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    OneUiCapsuleSlider(
-                        value = brightness,
-                        icon = Icons.Rounded.WbSunny,
-                        label = "${(brightness * 100).toInt()}%",
-                        accent = primary
-                    ) { v ->
-                        brightness = v
-                        if (Settings.System.canWrite(context)) {
-                            Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, (v * 255).toInt())
+                    if (sysState.canWriteSettings) {
+                        OneUiCapsuleSlider(
+                            value = sysState.brightness,
+                            icon = Icons.Rounded.WbSunny,
+                            label = "${(sysState.brightness * 100).toInt()}%",
+                            accent = primary
+                        ) { v ->
+                            sysState = sysState.copy(brightness = v)
+                            SystemStateHelper.applySystemBrightness(context, v)
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0x33F59E0B))
+                                .border(1.dp, Color(0x88F59E0B), RoundedCornerShape(50))
+                                .clickable {
+                                    runCatching {
+                                        val intent = Intent(
+                                            Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                                            Uri.parse("package:${context.packageName}")
+                                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        context.startActivity(intent)
+                                    }
+                                }
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(18.dp))
+                                Text(
+                                    "Яркость: нажми, чтобы выдать доступ",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = Color.White)
                         }
                     }
+
                     OneUiCapsuleSlider(
-                        value = volume,
+                        value = sysState.volume,
                         icon = Icons.Rounded.VolumeUp,
-                        label = "${(volume * 100).toInt()}%",
+                        label = "${(sysState.volume * 100).toInt()}%",
                         accent = primary
                     ) { v ->
-                        volume = v
-                        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                        am.setStreamVolume(AudioManager.STREAM_MUSIC, (v * max).toInt(), 0)
+                        sysState = sysState.copy(volume = v)
+                        SystemStateHelper.applyMediaVolume(context, v)
                     }
                 }
             } else {
+                val notifGranted = remember(sysState) { SystemStateHelper.isNotificationListenerEnabled(context) }
                 if (notifications.isEmpty()) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Rounded.NotificationsNone, contentDescription = null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(44.dp))
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text("Нет новых уведомлений", color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                            Text("Выдайте доступ к уведомлениям в настройках", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(horizontal = 24.dp)
+                        ) {
+                            Icon(Icons.Rounded.NotificationsNone, contentDescription = null, tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(44.dp))
+                            Text(
+                                if (notifGranted) "Нет новых уведомлений" else "Доступ к уведомлениям не выдан",
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (!notifGranted) {
+                                Text(
+                                    "На Android 13–15 сначала открой «О приложении» → нажми ⋮ сверху → «Разрешить настройки с ограниченным доступом»",
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    fontSize = 12.sp
+                                )
+                                Button(onClick = onOpenSettings) {
+                                    Text("Открыть инструкцию и доступы")
+                                }
+                            }
                         }
                     }
                 } else {
@@ -272,8 +458,15 @@ private fun OneUiCapsuleSlider(
             .clip(RoundedCornerShape(50))
             .background(Color.White.copy(alpha = 0.14f))
             .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val fraction = (offset.x / size.width).coerceIn(0.02f, 1f)
+                    onValueChange(fraction)
+                }
+            }
+            .pointerInput(Unit) {
                 detectHorizontalDragGestures { change, _ ->
-                    val fraction = (change.position.x / size.width).coerceIn(0.05f, 1f)
+                    change.consume()
+                    val fraction = (change.position.x / size.width).coerceIn(0.02f, 1f)
                     onValueChange(fraction)
                 }
             }
@@ -336,7 +529,10 @@ private fun QuickCircleToggle(
     accent: Color,
     onClick: () -> Unit
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(68.dp).clickable { onClick() }) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.width(68.dp).clickable { onClick() }
+    ) {
         Box(
             modifier = Modifier
                 .size(48.dp)

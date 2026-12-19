@@ -26,29 +26,29 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Build Optimized Release APK (120Hz / R8)
-        run: gradle assembleRelease --no-daemon --stacktrace
+      - name: Run Automated Unit Tests & Build Optimized Release APK
+        run: gradle testReleaseUnitTest assembleRelease --no-daemon --stacktrace
 
       - name: Rename APK
         run: |
           mkdir -p release-output
-          cp app/build/outputs/apk/release/app-release.apk release-output/OneUI9Launcher-Tecno-v2.0.apk
+          cp app/build/outputs/apk/release/app-release.apk release-output/OneUI9Launcher-Tecno-v2.1.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: OneUI9Launcher-Tecno-APK
-          path: release-output/OneUI9Launcher-Tecno-v2.0.apk
+          path: release-output/OneUI9Launcher-Tecno-v2.1.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.${{ github.run_number }}
-          name: One UI 9 / 8.5 Launcher v2.0.${{ github.run_number }} (Dimensity 9000 / 120Hz)
+          tag_name: v2.1.${{ github.run_number }}
+          name: One UI 9 / 8.5 Launcher v2.1.${{ github.run_number }} (Live Sync + Real Brightness)
           body: |
-            Оптимизированная Release-сборка **One UI 9 / 8.5 Launcher** под Dimensity 9000 (120 Гц + R8):
-            - Исправлены иконки: чёткие полноцветные One UI 8.5 3D по умолчанию + настоящий Monet через AdaptiveIconDrawable.monochrome и мягкий duotone (больше никаких серых квадратов)
-            - Асинхронная загрузка иконок в фоне (Dispatchers.IO) + Release R8-оптимизация для плавных 120 FPS
-            - Обновлённая шторка One UI 8.5 с толстыми капсульными ползунками яркости/звука и GPU-блюром
-            - Полностью прозрачное боковое меню Edge (0%-90%)
-          files: release-output/OneUI9Launcher-Tecno-v2.0.apk
+            Исправленная Release-сборка **One UI 9 / 8.5 Launcher v2.1**:
+            - 100% реальная синхронизация тумблеров (Wi-Fi, Bluetooth, Мобильный интернет, Авиа, Экономия, Тёмная тема, Геолокация, NFC, Фонарь, Звук/Вибро) через системные BroadcastReceiver, TorchCallback и ContentObserver
+            - Реальная яркость экрана: отключает автояркость, применяет `SCREEN_BRIGHTNESS` + окно, добавлена кнопка выдачи `WRITE_SETTINGS` прямо в шторке и настройках, ползунки работают и по тапу, и по свайпу
+            - Добавлен экран со статусами всех разрешений и кнопка «О приложении» для снятия блокировки Android 13–15 («Настройки с ограниченным доступом»)
+            - Своя векторная иконка лаунчера One UI 9 и прохождение автотестов (`testReleaseUnitTest`) в CI
+          files: release-output/OneUI9Launcher-Tecno-v2.1.apk

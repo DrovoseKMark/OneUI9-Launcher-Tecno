@@ -9,7 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -18,9 +18,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.oneui9.launcher.data.IconShape
 import com.oneui9.launcher.data.IconStyle
 import com.oneui9.launcher.data.LauncherPrefs
+import com.oneui9.launcher.data.SystemStateHelper
 
 @Composable
 fun SettingsSheet(
@@ -29,11 +33,30 @@ fun SettingsSheet(
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var isHome by remember { mutableStateOf(SystemStateHelper.isDefaultLauncher(context)) }
+    var canWrite by remember { mutableStateOf(Settings.System.canWrite(context)) }
+    var canOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var hasNotif by remember { mutableStateOf(SystemStateHelper.isNotificationListenerEnabled(context)) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isHome = SystemStateHelper.isDefaultLauncher(context)
+                canWrite = Settings.System.canWrite(context)
+                canOverlay = Settings.canDrawOverlays(context)
+                hasNotif = SystemStateHelper.isNotificationListenerEnabled(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xF20D111C))
+            .background(Color(0xF50A0E18))
             .statusBarsPadding()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
@@ -121,21 +144,82 @@ fun SettingsSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text("Разрешения для Tecno (HiOS 14.5)", color = Color.White, fontWeight = FontWeight.SemiBold)
-            Button(
-                onClick = { context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("1. Выбрать как лаунчер по умолчанию") }
-            Button(
-                onClick = {
+
+            PermissionActionButton(
+                title = "1. Лаунчер по умолчанию",
+                granted = isHome
+            ) {
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+
+            PermissionActionButton(
+                title = "2. Изменение настроек (реальная яркость)",
+                granted = canWrite
+            ) {
+                runCatching {
+                    val intent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
+                    context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+
+            PermissionActionButton(
+                title = "3. Поверх всех окон (Edge-панель)",
+                granted = canOverlay
+            ) {
+                runCatching {
                     val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
                     context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    runCatching {
+                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
                 },
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("2. Разрешить Edge поверх всех окон") }
-            Button(
-                onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("3. Доступ к уведомлениям для шторки") }
+            ) {
+                Text("4. Снять блок Android 13+ (О приложении → ⋮)", fontSize = 12.sp)
+            }
+            Text(
+                "Если доступ к уведомлениям заблокирован: нажми кнопку 4 выше → три точки (⋮) в правом верхнем углу → «Разрешить настройки с ограниченным доступом» → затем шаг 5.",
+                color = Color(0xFFFBBF24),
+                fontSize = 11.sp,
+                lineHeight = 15.sp
+            )
+
+            PermissionActionButton(
+                title = "5. Доступ к уведомлениям (шторка)",
+                granted = hasNotif
+            ) {
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun PermissionActionButton(
+    title: String,
+    granted: Boolean,
+    onClick: () -> Unit
+) {
+    Button(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (granted) Color(0xFF166534) else MaterialTheme.colorScheme.primary
+        )
+    ) {
+        Text(
+            text = if (granted) "✓ $title" else title,
+            fontSize = 12.sp
+        )
     }
 }
