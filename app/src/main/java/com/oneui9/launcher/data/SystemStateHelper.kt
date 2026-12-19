@@ -218,7 +218,7 @@ object SystemStateHelper {
         return runCatching {
             val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
             val res = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.packageManager.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(0))
+                context.packageManager.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(0L))
             } else {
                 @Suppress("DEPRECATION")
                 context.packageManager.resolveActivity(intent, 0)
