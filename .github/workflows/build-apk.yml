@@ -26,28 +26,29 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Build Installable APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Build Optimized Release APK (120Hz / R8)
+        run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Rename APK
         run: |
           mkdir -p release-output
-          cp app/build/outputs/apk/debug/app-debug.apk release-output/OneUI9Launcher-Tecno-v1.0.apk
+          cp app/build/outputs/apk/release/app-release.apk release-output/OneUI9Launcher-Tecno-v2.0.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: OneUI9Launcher-Tecno-APK
-          path: release-output/OneUI9Launcher-Tecno-v1.0.apk
+          path: release-output/OneUI9Launcher-Tecno-v2.0.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: One UI 9 / 8.5 Launcher v1.0.${{ github.run_number }}
+          tag_name: v2.0.${{ github.run_number }}
+          name: One UI 9 / 8.5 Launcher v2.0.${{ github.run_number }} (Dimensity 9000 / 120Hz)
           body: |
-            Автоматическая сборка One UI 9 / 8.5 Launcher для Tecno (HiOS 14.5).
-            - Иконки в цвет темы устройства (Monet) + Squircle / 3D Glass
+            Оптимизированная Release-сборка **One UI 9 / 8.5 Launcher** под Dimensity 9000 (120 Гц + R8):
+            - Исправлены иконки: чёткие полноцветные One UI 8.5 3D по умолчанию + настоящий Monet через AdaptiveIconDrawable.monochrome и мягкий duotone (больше никаких серых квадратов)
+            - Асинхронная загрузка иконок в фоне (Dispatchers.IO) + Release R8-оптимизация для плавных 120 FPS
+            - Обновлённая шторка One UI 8.5 с толстыми капсульными ползунками яркости/звука и GPU-блюром
             - Полностью прозрачное боковое меню Edge (0%-90%)
-            - Раздельная шторка уведомлений и Quick Panel
-          files: release-output/OneUI9Launcher-Tecno-v1.0.apk
+          files: release-output/OneUI9Launcher-Tecno-v2.0.apk

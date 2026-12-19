@@ -6,6 +6,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.hardware.camera2.CameraManager
@@ -14,6 +15,7 @@ import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -79,7 +81,7 @@ class EdgePanelService : Service() {
         val screenH = resources.displayMetrics.heightPixels
         val params = WindowManager.LayoutParams(
             (7 * density).toInt(),
-            (84 * density).toInt(),
+            (86 * density).toInt(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
@@ -104,7 +106,7 @@ class EdgePanelService : Service() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding((12 * density).toInt(), (16 * density).toInt(), (12 * density).toInt(), (16 * density).toInt())
+            setPadding((10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt())
             background = GradientDrawable().apply {
                 cornerRadius = 26f * density
                 setColor(Color.argb(bgAlphaInt, 18, 22, 32))
@@ -115,9 +117,9 @@ class EdgePanelService : Service() {
         }
 
         val closeBtn = TextView(this).apply {
-            text = "✕ Edge"
+            text = "✕"
             setTextColor(Color.WHITE)
-            textSize = 13f
+            textSize = 15f
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, (10 * density).toInt())
             setOnClickListener { toggleEdgePanel() }
@@ -125,34 +127,44 @@ class EdgePanelService : Service() {
         root.addView(closeBtn)
 
         val torchBtn = TextView(this).apply {
-            text = if (isTorchOn) "🔦 Фонарь: ВКЛ" else "🔦 Фонарь"
+            text = if (isTorchOn) "🔦 ВКЛ" else "🔦"
             setTextColor(Color.WHITE)
-            textSize = 12f
+            textSize = 13f
             gravity = Gravity.CENTER
             setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
             background = GradientDrawable().apply {
-                cornerRadius = 16f * density
-                setColor(Color.argb(95, 15, 23, 42))
+                cornerRadius = 18f * density
+                setColor(Color.argb(110, 15, 23, 42))
             }
             setOnClickListener {
                 toggleTorch()
-                text = if (isTorchOn) "🔦 Фонарь: ВКЛ" else "🔦 Фонарь"
+                text = if (isTorchOn) "🔦 ВКЛ" else "🔦"
             }
         }
         root.addView(torchBtn)
 
-        val scroll = ScrollView(this)
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+        }
         val appColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, (10 * density).toInt(), 0, 0)
+            setPadding(0, (12 * density).toInt(), 0, 0)
         }
 
-        val apps = AppRepository.loadInstalledApps(this).take(10)
+        val iconSizePx = (48 * density).toInt()
+        val apps = AppRepository.loadInstalledAppsSync(this).take(12)
         apps.forEach { app ->
             val icon = ImageView(this).apply {
-                setImageBitmap(app.iconBitmap)
-                layoutParams = LinearLayout.LayoutParams((46 * density).toInt(), (46 * density).toInt()).apply {
+                setImageBitmap(app.rawBitmap)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                clipToOutline = true
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, view.width * 0.34f)
+                    }
+                }
+                layoutParams = LinearLayout.LayoutParams(iconSizePx, iconSizePx).apply {
                     bottomMargin = (12 * density).toInt()
                 }
                 setOnClickListener {
@@ -166,8 +178,8 @@ class EdgePanelService : Service() {
         root.addView(scroll)
 
         val params = WindowManager.LayoutParams(
-            (92 * density).toInt(),
-            (resources.displayMetrics.heightPixels * 0.65f).toInt(),
+            (80 * density).toInt(),
+            (resources.displayMetrics.heightPixels * 0.66f).toInt(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT

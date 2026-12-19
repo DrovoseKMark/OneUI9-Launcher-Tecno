@@ -1,1 +1,3 @@
-# ProGuard rules for One UI 9 Launcher
+-keep class com.oneui9.launcher.** { *; }
+-dontwarn kotlin.**
+-dontwarn kotlinx.**

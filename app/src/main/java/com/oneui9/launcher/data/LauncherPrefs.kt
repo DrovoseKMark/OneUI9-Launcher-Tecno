@@ -7,20 +7,20 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-enum class IconStyle { THEME_MONET, GLASS_3D, CLASSIC, DARK }
+enum class IconStyle { GLASS_3D, THEME_MONET, CLASSIC, DARK }
 enum class IconShape { SQUIRCLE, CIRCLE, ROUNDED, TEARDROP }
 
 class LauncherPrefs(context: Context) {
-    private val prefs = context.getSharedPreferences("oneui9_launcher_prefs", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("oneui9_launcher_prefs_v2", Context.MODE_PRIVATE)
 
     var iconStyle by mutableStateOf(
-        IconStyle.entries.getOrElse(prefs.getInt("iconStyle", 0)) { IconStyle.THEME_MONET }
+        IconStyle.entries.getOrElse(prefs.getInt("iconStyle", 0)) { IconStyle.GLASS_3D }
     )
     var iconShape by mutableStateOf(
         IconShape.entries.getOrElse(prefs.getInt("iconShape", 0)) { IconShape.SQUIRCLE }
     )
     var gridCols by mutableIntStateOf(prefs.getInt("gridCols", 4))
-    var iconSizeDp by mutableIntStateOf(prefs.getInt("iconSizeDp", 54))
+    var iconSizeDp by mutableIntStateOf(prefs.getInt("iconSizeDp", 56))
     var showLabels by mutableStateOf(prefs.getBoolean("showLabels", true))
     var showNowBrief by mutableStateOf(prefs.getBoolean("showNowBrief", true))
     var showNowBar by mutableStateOf(prefs.getBoolean("showNowBar", true))

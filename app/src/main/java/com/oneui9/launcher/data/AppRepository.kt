@@ -4,17 +4,40 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
+import android.os.Build
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
+@Immutable
 data class InstalledApp(
     val label: String,
     val packageName: String,
-    val iconBitmap: Bitmap
+    val iconBitmap: ImageBitmap,
+    val monochromeBitmap: ImageBitmap?,
+    val rawBitmap: Bitmap
 )
 
 object AppRepository {
-    fun loadInstalledApps(context: Context): List<InstalledApp> {
+    @Volatile
+    private var cachedApps: List<InstalledApp>? = null
+
+    suspend fun loadInstalledAppsAsync(context: Context, forceRefresh: Boolean = false): List<InstalledApp> {
+        if (!forceRefresh) {
+            cachedApps?.let { return it }
+        }
+        return withContext(Dispatchers.IO) {
+            val loaded = loadInstalledAppsSync(context)
+            cachedApps = loaded
+            loaded
+        }
+    }
+
+    fun loadInstalledAppsSync(context: Context): List<InstalledApp> {
         val pm = context.packageManager
         val intent = Intent(Intent.ACTION_MAIN, null).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
@@ -22,16 +45,43 @@ object AppRepository {
         val resolveInfos = pm.queryIntentActivities(intent, 0)
         return resolveInfos
             .filter { it.activityInfo.packageName != context.packageName }
+            .distinctBy { it.activityInfo.packageName }
             .map { info ->
                 val label = info.loadLabel(pm).toString()
                 val drawable = info.loadIcon(pm)
+                val fullBmp = renderDrawable(drawable, 144)
+                val monoBmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && drawable is AdaptiveIconDrawable) {
+                    drawable.monochrome?.let { renderDrawable(it, 128).asImageBitmap() }
+                } else {
+                    null
+                }
                 InstalledApp(
                     label = label,
                     packageName = info.activityInfo.packageName,
-                    iconBitmap = drawableToBitmap(drawable)
+                    iconBitmap = fullBmp.asImageBitmap(),
+                    monochromeBitmap = monoBmp,
+                    rawBitmap = fullBmp
                 )
             }
             .sortedBy { it.label.lowercase() }
+    }
+
+    fun pickSmartDockApps(apps: List<InstalledApp>): List<InstalledApp> {
+        val priorityKeywords = listOf("dialer", "phone", "messaging", "sms", "chrome", "browser", "gallery", "photos", "camera", "telegram", "whatsapp")
+        val picked = mutableListOf<InstalledApp>()
+        for (kw in priorityKeywords) {
+            if (picked.size >= 5) break
+            val match = apps.firstOrNull { app ->
+                picked.none { it.packageName == app.packageName } &&
+                    (app.packageName.lowercase().contains(kw) || app.label.lowercase().contains(kw))
+            }
+            if (match != null) picked.add(match)
+        }
+        for (app in apps) {
+            if (picked.size >= 5) break
+            if (picked.none { it.packageName == app.packageName }) picked.add(app)
+        }
+        return picked
     }
 
     fun launchApp(context: Context, packageName: String) {
@@ -42,15 +92,10 @@ object AppRepository {
         }
     }
 
-    private fun drawableToBitmap(drawable: Drawable): Bitmap {
-        if (drawable is BitmapDrawable && drawable.bitmap != null) {
-            return drawable.bitmap
-        }
-        val w = drawable.intrinsicWidth.coerceAtLeast(96)
-        val h = drawable.intrinsicHeight.coerceAtLeast(96)
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    private fun renderDrawable(drawable: Drawable, sizePx: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        drawable.setBounds(0, 0, canvas.width, canvas.height)
+        drawable.setBounds(0, 0, sizePx, sizePx)
         drawable.draw(canvas)
         return bitmap
     }

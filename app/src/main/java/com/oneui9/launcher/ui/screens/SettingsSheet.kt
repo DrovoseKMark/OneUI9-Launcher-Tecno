@@ -33,7 +33,7 @@ fun SettingsSheet(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xEE101420))
+            .background(Color(0xF20D111C))
             .statusBarsPadding()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
@@ -50,10 +50,10 @@ fun SettingsSheet(
         }
 
         Text("Стиль иконок", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(
-                IconStyle.THEME_MONET to "Цвет темы",
                 IconStyle.GLASS_3D to "3D Glass",
+                IconStyle.THEME_MONET to "Цвет темы",
                 IconStyle.CLASSIC to "Классика",
                 IconStyle.DARK to "Тёмные"
             ).forEach { (style, label) ->
@@ -66,7 +66,7 @@ fun SettingsSheet(
         }
 
         Text("Форма иконок", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(
                 IconShape.SQUIRCLE to "Squircle",
                 IconShape.CIRCLE to "Круг",
